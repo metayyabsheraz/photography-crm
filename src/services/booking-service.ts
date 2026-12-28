@@ -42,7 +42,7 @@ function loadBooking(bookingId: string): { booking: Booking; ops: BookingOps } {
       id: f.id as string,
       name: f.name as string,
       agreedPaise: Number(f.agreed_paise),
-      scheduledDate: (f.scheduled_date as string) ?? undefined,
+      date: (f.scheduled_date as string) ?? undefined,
       done: Boolean(f.done),
       fulfilledOn: (f.fulfilled_on as string) ?? undefined,
     }),
@@ -53,7 +53,10 @@ function loadBooking(bookingId: string): { booking: Booking; ops: BookingOps } {
   const booking: Booking = {
     id: row.id as string,
     studioId: row.studio_id as string,
-    clientName: row.client_name ?? (row.contact_id ? contactName(row.contact_id as string) : "Client"),
+    // The bookings table stores no client_name; the client's name is the
+    // linked contact's name (a contract fact kept on the relationship, so
+    // it survives and stays consistent across a client's bookings).
+    clientName: row.contact_id ? contactName(row.contact_id as string) : "Client",
     payerName: (row.payer_name as string) ?? undefined,
     status: row.status as Booking["status"],
     functions: fns,
@@ -87,7 +90,7 @@ function saveBookingState(booking: Booking, who: string, change: string, reason:
        ON CONFLICT(id) DO UPDATE SET scheduled_date = excluded.scheduled_date, done = excluded.done, fulfilled_on = excluded.fulfilled_on`,
     );
     for (const f of booking.functions) {
-      upFn.run(f.id, booking.id, f.name, f.agreedPaise, f.scheduledDate ?? null, f.done ? 1 : 0, f.fulfilledOn ?? null);
+      upFn.run(f.id, booking.id, f.name, f.agreedPaise, f.date ?? null, f.done ? 1 : 0, f.fulfilledOn ?? null);
     }
     d.prepare("INSERT INTO booking_audit (booking_id, at, who, change, reason) VALUES (?, ?, ?, ?, ?)")
       .run(booking.id, now, who, change, reason);
@@ -125,7 +128,7 @@ export const bookingService = {
       id: `fn-${randomUUID().slice(0, 8)}`,
       name: f.name,
       agreedPaise: pkr(f.agreed),
-      scheduledDate: f.date,
+      date: f.date,
       done: false,
     }));
     d.exec("BEGIN");
@@ -148,7 +151,7 @@ export const bookingService = {
       for (const f of fns) {
         d.prepare(
           "INSERT INTO booking_functions (id, booking_id, name, agreed_paise, scheduled_date, done, fulfilled_on) VALUES (?, ?, ?, ?, ?, 0, NULL)",
-        ).run(f.id, bookingId, f.name, f.agreedPaise, f.scheduledDate ?? null);
+        ).run(f.id, bookingId, f.name, f.agreedPaise, f.date ?? null);
       }
       d.exec("COMMIT");
     } catch (e) {

@@ -77,7 +77,7 @@ export class FinanceStore {
       this.ledger.post(row.scope, row.description, row.postings, {
         key: row.key,
         postedAt: row.postedAt,
-        sourceRef: row.sourceRef,
+        sourceRef: row.sourceRef ?? undefined,
       });
       n++;
     }

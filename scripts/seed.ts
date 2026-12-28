@@ -10,6 +10,7 @@ import { db, initDb, closeDb } from "../src/db/index";
 import { getFinanceStore } from "../src/services/finance-store";
 import { createStudio } from "../src/services/studio-service";
 import { bookingService } from "../src/services/booking-service";
+import { documentService } from "../src/services/document-service";
 import { pkr } from "../src/domain/money";
 import { recordAndAllocateOverhead } from "../src/domain/overhead";
 
@@ -71,6 +72,11 @@ function main() {
       signatory: "Tayyab Sheraz & Aleena Murad",
       bankDetails: "Fictional — owner to supply",
       terms: "Balance due on site before the session ends.",
+      // The owner's signature asset, Aleyab-only (brief: never applied to
+      // another brand by default). The file is NOT uploaded in the demo,
+      // so issuing Aleyab documents must FLAG the missing signature —
+      // never invent one.
+      signatureAsset: "Tayyab Sheraz Signature.png",
     },
   );
   upsertStudio(
@@ -160,6 +166,89 @@ function main() {
     "demo-seed",
   );
   bookingService.pay(partnerBooking.bookingId, "16,000", { source: "seed:partner-fee", at: "2026-12-25T10:00:00Z" });
+
+  // Aleyab: a PAST, fully-paid and fulfilled event → real earned P&L for Nov.
+  // This is the "verify one booking through payment, cost, document,
+  // reconciled reporting" anchor the brief asks to prove first.
+  const past = bookingService.create(
+    {
+      studioId: "aleyab",
+      clientName: "Mehndi event (fictional, past)",
+      functions: [{ name: "Mehndi booth", agreed: "19,000", date: "2026-11-14" }],
+    },
+    "demo-seed",
+  );
+  bookingService.pay(past.bookingId, "10,000", { source: "seed:advance", at: "2026-11-01T10:00:00Z" });
+  bookingService.pay(past.bookingId, "9,000", { source: "seed:balance", at: "2026-11-14T18:00:00Z" });
+  bookingService.recordCosts(
+    past.bookingId,
+    [
+      { category: "operator", totalPaise: pkr("4,000"), paidNowPaise: pkr("4,000"), payableTo: "operator" },
+      { category: "prints", totalPaise: pkr("1,000"), paidNowPaise: pkr("1,000") },
+    ],
+    "past event costs",
+    "demo-seed",
+    "2026-11-14T19:00:00Z",
+  );
+  bookingService.fulfil(past.bookingId, past.functionIds[0], "2026-11-14", "demo-seed");
+
+  // Calendar: a CROSS-STUDIO equipment conflict inside the default 3-week
+  // view (Dec 21 – Jan 9). "Camera Rig 1" is a SHARED kit (studio_id NULL),
+  // so it can be double-booked across Aleyab and MH Shoots. Both studios
+  // schedule a session on 2027-01-05 and assign that same rig → the
+  // calendar must name the exact resource ("Camera Rig 1 (equipment)"),
+  // not just "there is a conflict". Rescheduling is a pure contract change
+  // (no money moves, advances preserved) — the "recheck on reschedule" path.
+  db().prepare("UPDATE equipment_kits SET studio_id = NULL WHERE id = ?").run("kit-camerarig1");
+  // Reception (aleyab) moved into the view; partner shoot rescheduled to
+  // the same day (its 16,000 advance is preserved — reschedule posts no
+  // money).
+  bookingService.reschedule(reception.bookingId, reception.functionIds[0], "2027-01-05", "venue confirmed earlier", "demo-seed");
+  bookingService.reschedule(partnerBooking.bookingId, partnerBooking.functionIds[0], "2027-01-05", "partner moved up the shoot", "demo-seed");
+  db()
+    .prepare("INSERT OR IGNORE INTO kit_assignments (id, function_id, kit_id) VALUES (?, ?, ?)")
+    .run("ka-rig-reception", reception.functionIds[0], "kit-camerarig1");
+  db()
+    .prepare("INSERT OR IGNORE INTO kit_assignments (id, function_id, kit_id) VALUES (?, ?, ?)")
+    .run("ka-rig-partner", partnerBooking.functionIds[0], "kit-camerarig1");
+  // The operator is on the reception too, so a crew overlap can surface
+  // alongside the equipment one (same day, one shared resource set).
+  db()
+    .prepare("INSERT OR IGNORE INTO crew_assignments (id, function_id, crew_id) VALUES (?, ?, ?)")
+    .run("ca-reception-operator", reception.functionIds[0], "crew-alitheoperator");
+  // Soft hold that expries soon (drives the dashboard's "needs attention").
+  db()
+    .prepare(
+      "INSERT INTO holds (id, studio_id, contact_id, from_iso, to_iso, expires_at, kind, reason, created_at) VALUES (?, ?, NULL, ?, ?, ?, 'soft_hold', 'client is deciding', ?)",
+    )
+    .run(
+      "hold-1",
+      "aleyab",
+      new Date().toISOString(),
+      new Date(Date.now() + 3 * 86_400_000).toISOString(),
+      new Date(Date.now() + 40 * 3_600_000).toISOString(), // ~16h from now
+      new Date().toISOString(),
+    );
+
+  console.log("Seeding documents…");
+  // A clean, fully-asseted invoice (Aleyab has bank details + signatory).
+  documentService.issue({
+    studioId: "aleyab",
+    type: "invoice",
+    bookingId: past.bookingId,
+    amountPaise: pkr("19,000"),
+    message: "Jazyaib! Invoice for your Mehndi booth is ready — full payment received.",
+    who: "demo-seed",
+  });
+  // A confirmation for the partner studio where the signature asset is NOT
+  // uploaded yet: this must FLAG the missing signature, never invent one.
+  documentService.issue({
+    studioId: "mhshoots",
+    type: "confirmation",
+    bookingId: partnerBooking.bookingId,
+    amountPaise: pkr("16,000"),
+    who: "demo-seed",
+  });
 
   console.log("Allocating shared overhead…");
   recordAndAllocateOverhead(

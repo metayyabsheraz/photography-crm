@@ -17,12 +17,17 @@ import {
   createHmac,
   timingSafeEqual,
 } from "node:crypto";
-import { promisify } from "node:util";
 
-const scryptAsync = promisify(scrypt);
 const COOKIE = "crm_session";
 const SECRET = (process.env.AUTH_SECRET ?? "dev-only-secret").slice(0, 32);
 const SESSION_TTL_MS = 7 * 24 * 3600 * 1000; // 7 days
+
+/** Promise wrapper for scrypt (typed — the promisified overloads confuse TS). */
+function scryptAsync(password: string, salt: string, keylen: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(password, salt, keylen, (err, derivedKey) => (err ? reject(err) : resolve(derivedKey)));
+  });
+}
 
 /* ---------------- password hashing ---------------- */
 

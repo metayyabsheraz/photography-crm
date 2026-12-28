@@ -19,6 +19,7 @@ process.env.DB_PATH = path.join(TMP, "test.db");
 let FinanceStore: typeof import("@/services/finance-store").FinanceStore;
 let pkr: typeof import("@/domain/money").pkr;
 let bookingOps: typeof import("@/domain/booking").bookingOps;
+type FinanceStoreType = import("@/services/finance-store").FinanceStore;
 type Booking = import("@/domain/booking").Booking;
 type BookingOps = import("@/domain/booking").BookingOps;
 
@@ -32,7 +33,7 @@ afterAll(() => {
   rmSync(TMP, { recursive: true, force: true });
 });
 
-function freshStore(): FinanceStore {
+function freshStore(): FinanceStoreType {
   const s = new FinanceStore();
   s.ensureStudioChart("aleyab", "Aleyab Studio");
   s.ensureStudioChart("mhshoots", "MH Shoots");
@@ -40,7 +41,7 @@ function freshStore(): FinanceStore {
   return s;
 }
 
-function makeBooking(store: FinanceStore, bookingId: string) {
+function makeBooking(store: FinanceStoreType, bookingId: string) {
   const booking: Booking = {
     id: bookingId,
     studioId: "aleyab",
@@ -63,12 +64,12 @@ describe("restart persistence", () => {
     bookingOps.applyPayment(ops, pkr("10,000"), { at: "2026-12-01" });
     bookingOps.fulfilFunction(ops, "f", "2026-12-10");
     const cash1 = store1.ledgerView.balanceOf("aleyab:cash");
-    const rev1 = store1.ledgerView.profitAndLoss("aleyab").revenue;
+    const rev1 = store1.ledgerView.profitAndLoss("aleyab", null).revenue;
 
     // A brand-new store, replayed from disk:
     const store2 = freshStore();
     expect(store2.ledgerView.balanceOf("aleyab:cash")).toBe(cash1);
-    expect(store2.ledgerView.profitAndLoss("aleyab").revenue).toBe(rev1);
+    expect(store2.ledgerView.profitAndLoss("aleyab", null).revenue).toBe(rev1);
     expect(store2.ledgerView.reconcile()).toEqual([]);
   });
 

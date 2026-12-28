@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { pkr, subPkr } from "@/domain/money";
-import { bookingService } from "@/services/booking-service";
-import { studioService } from "@/services/studio-service";
+import { bookingService, listBookings } from "@/services/booking-service";
+import { getStudio } from "@/services/studio-service";
 import type { BookingListData, NewBookingInput } from "@/lib/booking-types";
 
 /**
@@ -20,7 +20,7 @@ import type { BookingListData, NewBookingInput } from "@/lib/booking-types";
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const studioId = searchParams.get("studio") ?? undefined;
-  const rows = bookingService.listBookings(studioId);
+  const rows = listBookings(studioId);
   const data: BookingListData = {
     bookings: rows.map((r) => ({
       id: r.id,
@@ -37,8 +37,12 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   const body = (await req.json()) as NewBookingInput;
-  const studio = studioService.getStudio(body.studioId);
-  if (!studio) return NextResponse.json({ error: "Unknown studio." }, { status: 400 });
+  let studio;
+  try {
+    studio = getStudio(body.studioId);
+  } catch {
+    return NextResponse.json({ error: "Unknown studio." }, { status: 400 });
+  }
   if (studio.archived) {
     return NextResponse.json(
       { error: `Studio ${studio.name} is archived; reactivate it before booking.` },
@@ -56,14 +60,16 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Add at least one function." }, { status: 400 });
   }
 
-  const created = bookingService.create({
-    studioId: studio.id,
-    clientName: body.clientName.trim() || "Walk-in",
-    payerName: body.payerName?.trim() || undefined,
-    functions,
-    notes: body.notes?.trim() || undefined,
-    who: "owner",
-  });
+  const created = bookingService.create(
+    {
+      studioId: studio.id,
+      clientName: body.clientName.trim() || "Walk-in",
+      payerName: body.payerName?.trim() || undefined,
+      functions,
+      notes: body.notes?.trim() || undefined,
+    },
+    "owner",
+  );
 
   // Optional advance at creation — one payment, one receipt, idempotent in
   // the domain (key = booking + amount + source + time), so a retried
@@ -71,7 +77,7 @@ export async function POST(req: Request) {
   let advancePkr = 0;
   if (body.advance && pkr(body.advance) > 0) {
     advancePkr = pkr(body.advance);
-    bookingService.pay(created.id, advancePkr, {
+    bookingService.pay(created.bookingId, body.advance, {
       source: "advance-at-creation",
       method: "cash",
       who: "owner",
@@ -80,7 +86,7 @@ export async function POST(req: Request) {
 
   return NextResponse.json(
     {
-      bookingId: created.id,
+      bookingId: created.bookingId,
       agreed: created.agreed,
       remaining: subPkr(created.agreed, advancePkr),
       advance: advancePkr,

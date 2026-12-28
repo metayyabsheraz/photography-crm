@@ -126,7 +126,7 @@ export const bookingFunctions = sqliteTable("booking_functions", {
 }));
 
 export const bookingAudit = sqliteTable("booking_audit", {
-  id: integer("id", { primaryKey: true, autoincrement: true }),
+  id: integer("id", { mode: "number" }).primaryKey(),
   bookingId: text("booking_id")
     .notNull()
     .references(() => bookings.id),

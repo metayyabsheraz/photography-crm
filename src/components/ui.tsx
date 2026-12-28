@@ -78,11 +78,11 @@ export function Money({
 }: {
   paise: number;
   full?: boolean;
-  tone?: "neutral" | "pos" | "neg";
+  tone?: "neutral" | "pos" | "neg" | "warn";
   className?: string;
 }) {
   const toneClass =
-    tone === "pos" ? "text-pos" : tone === "neg" ? "text-neg" : "text-ink";
+    tone === "pos" ? "text-pos" : tone === "neg" ? "text-neg" : tone === "warn" ? "text-warn" : "text-ink";
   return (
     <span className={`money ${toneClass} ${className}`}>
       {full ? pkrFull(paise) : pkrLabel(paise)}

@@ -83,8 +83,10 @@ export function sessionsBetween(from: string, to: string, studioFilter?: string)
   const rows = (
     d.prepare(
       `SELECT f.id, f.booking_id, f.name, f.scheduled_date, f.done,
-              b.studio_id, b.client_name
-         FROM booking_functions f JOIN bookings b ON b.id = f.booking_id
+              b.studio_id, COALESCE(ct.name, 'Client') AS client_name
+         FROM booking_functions f
+         JOIN bookings b ON b.id = f.booking_id
+         LEFT JOIN contacts ct ON ct.id = b.contact_id
         WHERE b.status != 'cancelled'
           AND f.scheduled_date IS NOT NULL
           AND f.scheduled_date >= ? AND f.scheduled_date <= ?
